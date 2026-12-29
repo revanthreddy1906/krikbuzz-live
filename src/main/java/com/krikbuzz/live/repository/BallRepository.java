@@ -2,6 +2,7 @@ package com.krikbuzz.live.repository;
 
 import com.krikbuzz.live.model.BallEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,4 +28,8 @@ public interface BallRepository extends JpaRepository<BallEntity, Long> {
     long findMaxSeqByMatchId(@Param("matchId") String matchId);
 
     long countByMatchIdAndRoundNumberAndInningsAndLegalTrue(String matchId, int roundNumber, int innings);
+
+    @Modifying
+    @Query("DELETE FROM BallEntity b WHERE b.matchId = :matchId AND b.roundNumber < :minRound")
+    int deleteOldRounds(@Param("matchId") String matchId, @Param("minRound") int minRound);
 }

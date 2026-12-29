@@ -73,17 +73,24 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
 
     private void performReplayThenActivate(ClientState client, String matchId, long since) {
         try {
-            List<BallEntity> missed = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+            Optional<MatchEntity> matchOpt = matchRepository.findById(matchId);
+            long effectiveSince = since;
+            if (since == 0 && matchOpt.isPresent() && matchOpt.get().getLastSeq() > 300) {
+                effectiveSince = matchOpt.get().getLastSeq() - 300;
+            }
+            List<BallEntity> missed = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, effectiveSince);
             if (!missed.isEmpty()) {
-                Optional<MatchEntity> matchOpt = matchRepository.findById(matchId);
                 var snapshot = matchOpt
                         .map(m -> matchStatsService.computeSnapshot(
                                 m, ballRepository.findByMatchIdAndRoundNumberOrderBySeqAsc(matchId, m.getCurrentRound())))
                         .orElse(null);
 
-                for (BallEntity b : missed) {
+                for (int i = 0; i < missed.size(); i++) {
                     if (!client.session.isOpen()) return;
-                    BallView view = matchStatsService.toBallView(b, snapshot);
+                    BallEntity b = missed.get(i);
+                    // Attach full scoreboard only to the final replayed ball to keep frames tiny & fast
+                    var attach = (i == missed.size() - 1) ? snapshot : null;
+                    BallView view = matchStatsService.toBallView(b, attach);
                     String json = objectMapper.writeValueAsString(view);
                     client.sendBallIfNewer(b.getSeq(), json);
                 }

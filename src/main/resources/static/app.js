@@ -613,7 +613,8 @@
     renderScoreboard(match);
     renderSummaries();
 
-    const ballsRes = await api(`/api/matches/${encodeURIComponent(state.matchId)}/balls?since=0`);
+    const since = Math.max(0, (match.lastSeq || 0) - 80);
+    const ballsRes = await api(`/api/matches/${encodeURIComponent(state.matchId)}/balls?since=${since}`);
     (ballsRes.balls || []).forEach((b) => handleIncomingBall(b, false));
     renderFeed();
   }
@@ -658,6 +659,7 @@
     localStorage.setItem('kb_match_id', matchId);
     state.lastSeq = 0;
     state.ballsBySeq.clear();
+    renderFeed();
     const flash = $('last-ball-flash');
     if (flash) {
       flash.textContent = '';

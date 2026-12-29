@@ -112,12 +112,17 @@ public class MatchEngineService {
 
         // If previous round finished, seamlessly start a new round while keeping `seq` strictly increasing!
         if ("COMPLETED".equals(match.getStatus())) {
-            match.setCurrentRound(match.getCurrentRound() + 1);
+            int nextRound = match.getCurrentRound() + 1;
+            match.setCurrentRound(nextRound);
             match.setCurrentInnings(1);
             match.setStatus("LIVE");
             match.setResultNote(null);
             match.setUpdatedAt(Instant.now());
             matchRepository.save(match);
+            // Bound DB/RAM usage on infinite-looping demo matches (keep current + previous round only)
+            if (nextRound > 2) {
+                ballRepository.deleteOldRounds(matchId, nextRound - 1);
+            }
         }
 
         List<BallEntity> roundBalls = ballRepository
@@ -398,11 +403,19 @@ public class MatchEngineService {
     public List<BallView> getBallsSince(String matchId, long since) {
         MatchEntity match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Match not found: " + matchId));
-        List<BallEntity> missed = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        long maxSeq = match.getLastSeq();
+        long effectiveSince = (since == 0 && maxSeq > 300) ? maxSeq - 300 : since;
+        List<BallEntity> missed = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, effectiveSince);
         if (missed.isEmpty()) return List.of();
         List<BallEntity> roundBalls = ballRepository.findByMatchIdAndRoundNumberOrderBySeqAsc(matchId, match.getCurrentRound());
         ScoreboardSnapshot snap = statsService.computeSnapshot(match, roundBalls);
-        return missed.stream().map(b -> statsService.toBallView(b, snap)).toList();
+        // Attach full scoreboard snapshot only to the latest ball in a batch to prevent massive JSON bloat
+        List<BallView> out = new ArrayList<>(missed.size());
+        for (int i = 0; i < missed.size(); i++) {
+            ScoreboardSnapshot attach = (i == missed.size() - 1) ? snap : null;
+            out.add(statsService.toBallView(missed.get(i), attach));
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)

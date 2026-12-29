@@ -1,0 +1,24 @@
+name: Keep Render Live
+
+on:
+  schedule:
+    # Ping every 10 minutes so Render free tier stays warm until evaluation ends
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Krikbuzz Live health endpoint
+        run: |
+          for i in 1 2; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "https://krikbuzz-live-9z3w.onrender.com/api/health" || echo "000")
+            echo "Attempt $i HTTP status: $STATUS"
+            if [ "$STATUS" = "200" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Health ping did not return 200 (may still be waking up)."

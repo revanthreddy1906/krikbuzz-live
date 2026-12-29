@@ -932,15 +932,9 @@
     });
   }
 
-  async function init() {
-    updateAuthUI();
-    bindEvents();
-
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
-
+  async function bootstrapMatchData(attempt = 1) {
     try {
+      setError('');
       await loadMatches();
       await loadMatchDetails();
       await Promise.all([loadLeaderboard(), loadChat(), loadMyPredictions()]);
@@ -951,10 +945,25 @@
         state.match = cached;
         renderScoreboard(cached);
         $('offline-banner').classList.remove('hidden');
-      } else {
-        setError(`Could not load live match: ${err.message}`);
       }
+      const badge = $('connection-badge');
+      badge.textContent = `Waking server… (${attempt})`;
+      badge.className = 'brand-sub offline';
+      setError(`Connecting to live server (retrying automatically)…`);
+      const delay = Math.min(8000, 2000 * attempt);
+      setTimeout(() => bootstrapMatchData(attempt + 1), delay);
     }
+  }
+
+  async function init() {
+    updateAuthUI();
+    bindEvents();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    bootstrapMatchData(1);
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -61,6 +62,7 @@ public class MatchEngineService {
     private final AiService aiService;
     private final MatchEventBroadcaster broadcaster;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
     private final ConcurrentHashMap<String, Object> matchLocks = new ConcurrentHashMap<>();
     private final ExecutorService aiExecutor = Executors.newVirtualThreadPerTaskExecutor();
@@ -74,7 +76,8 @@ public class MatchEngineService {
             PredictionService predictionService,
             AiService aiService,
             MatchEventBroadcaster broadcaster,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            TransactionTemplate transactionTemplate
     ) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
@@ -84,15 +87,18 @@ public class MatchEngineService {
         this.aiService = aiService;
         this.broadcaster = broadcaster;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = transactionTemplate;
     }
 
     public BallView simulateNextBall(String matchId, SimulateRequest request) {
         Object lock = matchLocks.computeIfAbsent(matchId, k -> new Object());
         synchronized (lock) {
-            if (request != null && request.toggleAutoSimulate() != null) {
-                toggleAutoSimulate(matchId, request.toggleAutoSimulate());
-            }
-            return recordDeliveryInternal(matchId, request);
+            return transactionTemplate.execute(status -> {
+                if (request != null && request.toggleAutoSimulate() != null) {
+                    toggleAutoSimulate(matchId, request.toggleAutoSimulate());
+                }
+                return recordDeliveryInternal(matchId, request);
+            });
         }
     }
 

@@ -32,19 +32,33 @@ public class BallSimulatorService {
         this.properties = properties;
     }
 
-    @Scheduled(fixedDelayString = "${app.simulator.interval-ms:2500}", initialDelay = 2000)
+    private volatile List<String> cachedAutoSimIds = List.of();
+    private volatile long lastRefreshMs = 0L;
+
+    @Scheduled(fixedDelayString = "${app.simulator.interval-ms:2800}", initialDelay = 3000)
     public void tick() {
         if (!properties.getSimulator().isEnabled()) {
             return;
         }
-        List<MatchEntity> matches = matchRepository.findAll();
-        for (MatchEntity match : matches) {
-            if (!match.isAutoSimulate()) continue;
+        long now = System.currentTimeMillis();
+        if (cachedAutoSimIds.isEmpty() || now - lastRefreshMs > 30_000L) {
+            cachedAutoSimIds = matchRepository.findAll().stream()
+                    .filter(MatchEntity::isAutoSimulate)
+                    .map(MatchEntity::getId)
+                    .toList();
+            lastRefreshMs = now;
+        }
+        for (String matchId : cachedAutoSimIds) {
             try {
-                matchEngineService.simulateNextBall(match.getId(), null);
+                matchEngineService.simulateNextBall(matchId, null);
             } catch (Exception e) {
-                log.warn("Simulator tick failed for match {}: {}", match.getId(), e.getMessage());
+                log.warn("Simulator tick failed for match {}: {}", matchId, e.getMessage());
+                lastRefreshMs = 0L;
             }
         }
+    }
+
+    public void forceRefreshTargets() {
+        lastRefreshMs = 0L;
     }
 }

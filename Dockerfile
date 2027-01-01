@@ -10,4 +10,4 @@ WORKDIR /app
 COPY --from=build /app/target/krikbuzz-live-1.0.0.jar app.jar
 EXPOSE 8080
 ENV PORT=8080
-ENTRYPOINT ["java", "-Xms96m", "-Xmx220m", "-XX:MaxMetaspaceSize=112m", "-XX:ReservedCodeCacheSize=48m", "-XX:+UseSerialGC", "-Xss256k", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-Xms96m", "-Xmx220m", "-XX:MaxMetaspaceSize=112m", "-XX:ReservedCodeCacheSize=48m", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=100", "-Xss256k", "-jar", "/app/app.jar"]

@@ -65,6 +65,7 @@ public class MatchEngineService {
     private final TransactionTemplate transactionTemplate;
 
     private final ConcurrentHashMap<String, Object> matchLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, MatchView> matchViewCache = new ConcurrentHashMap<>();
     private final ExecutorService aiExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final Random random = new Random();
 
@@ -304,6 +305,7 @@ public class MatchEngineService {
 
         // Publish after commit so reconnecting clients querying DB always see the row
         runAfterCommit(() -> {
+            matchViewCache.remove(matchId);
             broadcaster.publishBall(view);
             if (finalSummary != null) {
                 broadcastSummary(matchId, finalSummary);
@@ -389,7 +391,9 @@ public class MatchEngineService {
             }
             return timeB.compareTo(timeA); // most recent first
         });
-        return all.stream().map(this::buildMatchView).toList();
+        return all.stream()
+                .map(m -> matchViewCache.computeIfAbsent(m.getId(), id -> buildMatchView(m)))
+                .toList();
     }
 
     private int statusRank(String status) {
@@ -398,11 +402,24 @@ public class MatchEngineService {
         return 2;
     }
 
-    @Transactional(readOnly = true)
     public MatchView getMatch(String matchId) {
+        MatchView cached = matchViewCache.get(matchId);
+        if (cached != null) return cached;
+        return loadAndCacheMatchView(matchId);
+    }
+
+    @Transactional(readOnly = true)
+    protected MatchView loadAndCacheMatchView(String matchId) {
         MatchEntity match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Match not found: " + matchId));
-        return buildMatchView(match);
+        MatchView view = buildMatchView(match);
+        matchViewCache.put(matchId, view);
+        return view;
+    }
+
+    public void invalidateMatchCache(String matchId) {
+        if (matchId == null) matchViewCache.clear();
+        else matchViewCache.remove(matchId);
     }
 
     @Transactional(readOnly = true)
